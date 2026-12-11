@@ -1,0 +1,30 @@
+name: "Stream Continuity After IP Switch with a 30 ms Base Delay"
+# Suite 6 with a 30 ms delay each way in both phases (RTT about 60 ms). The IP
+# change happens in the publisher's namespace; the interceptor's delay is set
+# again for the post-change phase and is not touched by the change
+# (tests/test_delay_across_disconnect_docker.py).
+protocols: [moq-obs, moq-ffmpeg, srt-obs-0, srt-obs-120, srt-ffmpeg-0, srt-ffmpeg-120, rtmp-obs, rtmp-ffmpeg, webrtc-obs, webrtc-ffmpeg]
+tracks: video
+metrics:
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - frames_missing_between_sessions
+  - session_gap_ms
+  - frames_out_of_order
+  - video_drop_count
+  - video_drop_avg_ms
+  - avg_latency_ms
+  - p50_latency_ms
+  - sample_count
+phases:
+  - label: "Pre-IP-change"
+    duration: 30
+    network:
+      delay: "30ms"
+  - label: "Post-IP-change"
+    action: ip_change
+    new_ip: "10.0.1.21"
+    duration: 30
+    network:
+      delay: "30ms"

@@ -1,0 +1,18 @@
+name: "Track Preservation Under Bandwidth Pressure"
+protocols: [moq-obs, srt-obs-0, rtmp-obs, webrtc-obs]
+metrics:
+  - avg_latency_ms
+  - video_drop_count
+  - sample_count
+  - audio_sample_count
+  - audio_drop_count
+  - track_drop_time_ms
+phases:
+  - label: Baseline
+    duration: 30
+    network:
+      rate: "5mbit"
+  - label: Squeeze
+    duration: 30
+    network:
+      rate: "150kbit"

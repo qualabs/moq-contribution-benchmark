@@ -1,0 +1,35 @@
+protocols: [moq-obs, moq-ffmpeg, srt-obs-0, srt-obs-120, srt-ffmpeg-0, srt-ffmpeg-120, rtmp-obs, rtmp-ffmpeg, webrtc-obs, webrtc-ffmpeg]
+tracks: video
+metrics:
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - frames_missing_between_sessions
+  - session_gap_ms
+  - video_drop_count
+  - video_drop_avg_ms
+  - avg_latency_ms
+  - p50_latency_ms
+  - sample_count
+tests:
+  - name: "Stream Recovery: Packet Loss (Silent)"
+    phases:
+      - label: Baseline
+        duration: 20
+      - label: Disconnect
+        duration: 5
+        network:
+          loss: "100%"
+      - label: Recovery
+        duration: 20
+
+  - name: "Stream Recovery: Network Unreachable"
+    phases:
+      - label: Baseline
+        duration: 20
+      - label: Disconnect
+        duration: 5
+        network:
+          disconnect: true
+      - label: Recovery
+        duration: 20

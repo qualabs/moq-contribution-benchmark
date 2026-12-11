@@ -1,0 +1,104 @@
+protocols: [moq-obs, moq-ffmpeg, srt-obs-0, srt-obs-120, srt-ffmpeg-0, srt-ffmpeg-120, rtmp-obs, rtmp-ffmpeg, webrtc-obs, webrtc-ffmpeg]
+tracks: video
+metrics:
+  - avg_latency_ms
+  - p50_latency_ms
+  - p95_latency_ms
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - frames_missing_between_sessions
+  - session_gap_ms
+  - frames_out_of_order
+  - video_drop_count
+  - video_drop_avg_ms
+  - sample_count
+tests:
+  - name: Playback under Packet Loss
+    phases:
+      - label: baseline
+        duration: 10
+        network:
+          delay: "30ms"
+      - label: 1% loss
+        duration: 30
+        network:
+          loss: "1%"
+          delay: "30ms"
+      - label: 3% loss
+        duration: 30
+        network:
+          loss: "3%"
+          delay: "30ms"
+      - label: 5% loss
+        duration: 30
+        network:
+          loss: "5%"
+          delay: "30ms"
+      - label: 10% loss
+        duration: 30
+        network:
+          loss: "10%"
+          delay: "30ms"
+      - label: 20% loss
+        duration: 30
+        network:
+          loss: "20%"
+          delay: "30ms"
+      - label: 30% loss
+        duration: 30
+        network:
+          loss: "30%"
+          delay: "30ms"
+  # The link is cut for outages that last a time, not a number of packets: each
+  # outage is exponentially distributed around loss_burst_ms, and `loss` is the
+  # share of the phase spent in outage. Every packet sent during an outage is
+  # lost, however the sender paces itself. The outages come from the run's seed,
+  # so every lane of a run gets the same ones; report.json lists them per phase.
+  # WiFi interference cuts the link for tens of ms at a time, a cellular fade or
+  # handover for around a hundred.
+  - name: "Outages in Time"
+    metrics:
+      - avg_latency_ms
+      - p50_latency_ms
+      - p95_latency_ms
+      - max_latency_ms
+      - frames_lost
+      - frames_lost_i
+      - frames_lost_p
+      - frames_missing_between_sessions
+      - session_gap_ms
+      - frames_out_of_order
+      - video_drop_count
+      - video_drop_avg_ms
+      - video_drop_max_ms
+      - sample_count
+    phases:
+      - label: baseline
+        duration: 10
+        network:
+          delay: "30ms"
+      - label: "WiFi: 3% of the time in outage"
+        duration: 30
+        network:
+          loss: "3%"
+          loss_burst_ms: 30
+          delay: "30ms"
+      - label: "WiFi: 10% of the time in outage"
+        duration: 30
+        network:
+          loss: "10%"
+          loss_burst_ms: 30
+          delay: "30ms"
+      - label: "Cellular: 3% of the time in outage"
+        duration: 30
+        network:
+          loss: "3%"
+          loss_burst_ms: 80
+          delay: "30ms"
+      - label: "Cellular: 10% of the time in outage"
+        duration: 30
+        network:
+          loss: "10%"
+          loss_burst_ms: 80
+          delay: "30ms"

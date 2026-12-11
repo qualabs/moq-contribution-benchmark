@@ -1,0 +1,21 @@
+name: Latency on Stable Network
+protocols: [moq-obs, moq-ffmpeg, srt-obs-0, srt-obs-120, srt-ffmpeg-0, srt-ffmpeg-120, rtmp-obs, rtmp-ffmpeg, webrtc-obs, webrtc-ffmpeg]
+tracks: video
+dump: true
+metrics:
+  - avg_latency_ms
+  - p50_latency_ms
+  - p95_latency_ms
+  - min_latency_ms
+  - max_latency_ms
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - sample_count
+  - time_to_first_frame_ms
+phases:
+  - label: Baseline
+    duration: 45
+    network:
+      loss: "0%"
+      delay: "0ms"

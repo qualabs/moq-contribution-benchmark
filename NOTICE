@@ -1,0 +1,14 @@
+MOQ contribution benchmark
+Copyright 2026 Qualabs
+
+This product includes software developed at Qualabs (https://www.qualabs.com/).
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+media/reference.mp4 is a synthetic clip generated with FFmpeg's lavfi testsrc2
+source (see media/README.md); it contains no third-party content.
+
+The Docker images built by this repository install third-party software
+(Ubuntu packages, GStreamer, libsrt, libmoq, picoquic, OBS Studio, FFmpeg,
+x264, libdatachannel and others) under their own licenses. Those components
+are not distributed in this repository.

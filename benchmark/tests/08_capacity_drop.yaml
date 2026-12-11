@@ -1,0 +1,67 @@
+name: Playback under a Capacity Drop
+# The bottleneck's capacity steps below the source's rate on the wire (4.2-4.5
+# Mbps with the offloads off) and comes back above it, so each protocol shows
+# how it bounds its latency when the throughput falls short of the source
+# (draft-ietf-moq-transport-18 §1.1.1). The cap applies publisher -> subscriber
+# only; the 30 ms delay, as in suite 2, applies in both directions.
+#
+# Every phase sets a rate, the baseline too (100mbit, far above the source):
+# the htb root then exists from the first phase, and each change replaces only
+# its class and netem leaf, so the queue survives the step (bandwidth.sh).
+# queue_limit 40 bounds the bottleneck's queue to 40 packets waiting for the
+# cap, on top of the 30 ms delay (bandwidth.sh keeps the two apart): about
+# 150 ms at 3 Mbps and 225 ms at 2 Mbps. The baseline sets no queue_limit:
+# with no cap below the source there is no bottleneck to bound, and a 40-packet
+# bound at 100mbit cut the IDR bursts. Recovery goes to 6 Mbps, not 4, for 60 s: the source
+# sends above 4 Mbps on the wire, so a 4 Mbps recovery would never drain the
+# queue. Run with NETWORK_OFFLOADS=off, so the cap and the limit count packets
+# of the wire's size.
+protocols: [moq-obs-inf-asc, moq-ffmpeg-inf-asc, moq-obs-sg125, moq-ffmpeg-sg125,
+            moq-obs-sg2000, moq-ffmpeg-sg2000, moq-obs-125, moq-ffmpeg-125, moq-obs-500, moq-ffmpeg-500, moq-obs-inf, moq-ffmpeg-inf,
+            rtmp-obs, rtmp-ffmpeg, srt-obs-120, srt-ffmpeg-120, srt-obs-0, srt-ffmpeg-0,
+            webrtc-obs-nack200, webrtc-ffmpeg-nack200]
+tracks: video
+metrics:
+  - avg_latency_ms
+  - p50_latency_ms
+  - p95_latency_ms
+  - max_latency_ms
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - frames_missing_between_sessions
+  - session_gap_ms
+  - frames_out_of_order
+  - video_drop_count
+  - video_drop_avg_ms
+  - sample_count
+phases:
+  - label: baseline
+    duration: 20
+    network:
+      rate: "100mbit"
+      delay: "30ms"
+  - label: 4 Mbps
+    duration: 30
+    network:
+      rate: "4mbit"
+      delay: "30ms"
+      queue_limit: 40
+  - label: 3 Mbps
+    duration: 30
+    network:
+      rate: "3mbit"
+      delay: "30ms"
+      queue_limit: 40
+  - label: 2 Mbps
+    duration: 30
+    network:
+      rate: "2mbit"
+      delay: "30ms"
+      queue_limit: 40
+  - label: recovery
+    duration: 60
+    network:
+      rate: "6mbit"
+      delay: "30ms"
+      queue_limit: 40

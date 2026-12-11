@@ -1,0 +1,28 @@
+[General]
+Name=Benchmark
+
+[Output]
+Mode=Advanced
+
+[AdvOut]
+Encoder=obs_x264
+AudioEncoder=${OBS_AUDIO_ENCODER}
+TrackIndex=1
+# SRT and RIST take the multitrack path in AdvancedOutput, which reads this
+# instead of TrackIndex; without it the stream would carry no audio track.
+StreamMultiTrackAudioMixes=1
+Track1Bitrate=${AUDIO_BITRATE_KBPS}
+ApplyServiceSettings=${OBS_APPLY_SERVICE_SETTINGS}
+RecType=Standard
+
+[Video]
+BaseCX=${VIDEO_WIDTH}
+BaseCY=${VIDEO_HEIGHT}
+OutputCX=${VIDEO_WIDTH}
+OutputCY=${VIDEO_HEIGHT}
+FPSType=1
+FPSInt=${VIDEO_RATE}
+
+[Audio]
+SampleRate=${AUDIO_SAMPLE_RATE}
+ChannelSetup=${AUDIO_CHANNELS}

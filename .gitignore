@@ -1,0 +1,10 @@
+.DS_Store
+*.log
+.env
+**/bin/
+output/
+__pycache__/
+*.pyc
+benchmark/results*/
+publishers/ffmpeg/dist/*.tar.gz
+publishers/obs/dist/*.deb

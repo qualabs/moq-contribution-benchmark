@@ -1,0 +1,3 @@
+# The orchestrator (benchmark/) and the unit tests (tests/) use only the
+# standard library besides PyYAML. Python 3.12 (benchmark/Dockerfile) or later.
+pyyaml==6.0.4

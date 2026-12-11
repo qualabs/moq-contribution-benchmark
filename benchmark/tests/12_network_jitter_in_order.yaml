@@ -1,0 +1,46 @@
+name: Playback under Network Jitter without Reordering
+# Each packet's delay is drawn from the run's seed (--seed, else drawn at
+# random; report.md records it), so every lane of a run draws the same
+# sequence of delays and a run can be repeated. The jitter applies in both
+# directions, each with its own sequence. With no base delay, a jitter of J
+# delays half the packets not at all and the rest by up to J.
+protocols: [moq-obs, moq-ffmpeg, srt-obs-0, srt-obs-120, srt-ffmpeg-0, srt-ffmpeg-120, rtmp-obs, rtmp-ffmpeg, webrtc-obs, webrtc-ffmpeg]
+tracks: video
+metrics:
+  - avg_latency_ms
+  - p50_latency_ms
+  - p95_latency_ms
+  - max_latency_ms
+  - frames_out_of_order
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - sample_count
+phases:
+  - label: baseline
+    duration: 10
+  - label: 5ms jitter
+    duration: 30
+    network:
+      jitter: "5ms"
+      preserve_order: true
+  - label: 10ms jitter
+    duration: 30
+    network:
+      jitter: "10ms"
+      preserve_order: true
+  - label: 20ms jitter
+    duration: 30
+    network:
+      jitter: "20ms"
+      preserve_order: true
+  - label: 50ms jitter
+    duration: 30
+    network:
+      jitter: "50ms"
+      preserve_order: true
+  - label: 150ms jitter
+    duration: 30
+    network:
+      jitter: "150ms"
+      preserve_order: true

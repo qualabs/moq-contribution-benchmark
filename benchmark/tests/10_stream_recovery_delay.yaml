@@ -1,0 +1,49 @@
+# Suite 5 with a 30 ms delay each way in every phase but the disconnect
+# (RTT about 60 ms). A disconnect blocks forwarding and clears the shaping, as
+# in suite 5; the recovery phase sets the delay again after the reconnect
+# (tests/test_delay_across_disconnect_docker.py). The silent disconnect keeps
+# the delay under its 100 % loss.
+protocols: [moq-obs, moq-ffmpeg, srt-obs-0, srt-obs-120, srt-ffmpeg-0, srt-ffmpeg-120, rtmp-obs, rtmp-ffmpeg, webrtc-obs, webrtc-ffmpeg]
+tracks: video
+metrics:
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - frames_missing_between_sessions
+  - session_gap_ms
+  - video_drop_count
+  - video_drop_avg_ms
+  - avg_latency_ms
+  - p50_latency_ms
+  - sample_count
+tests:
+  - name: "Stream Recovery: Packet Loss (Silent) with a 30 ms Base Delay"
+    phases:
+      - label: Baseline
+        duration: 20
+        network:
+          delay: "30ms"
+      - label: Disconnect
+        duration: 5
+        network:
+          delay: "30ms"
+          loss: "100%"
+      - label: Recovery
+        duration: 20
+        network:
+          delay: "30ms"
+
+  - name: "Stream Recovery: Network Unreachable with a 30 ms Base Delay"
+    phases:
+      - label: Baseline
+        duration: 20
+        network:
+          delay: "30ms"
+      - label: Disconnect
+        duration: 5
+        network:
+          disconnect: true
+      - label: Recovery
+        duration: 20
+        network:
+          delay: "30ms"

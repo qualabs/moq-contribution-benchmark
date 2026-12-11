@@ -1,0 +1,33 @@
+# TODO: add the software DOI once the archive (Zenodo) exists.
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "MOQ contribution benchmark"
+type: software
+abstract: >-
+  A benchmark harness for first-mile live contribution that compares IETF MOQT (MOQ),
+  SRT, RTMP and WebRTC/WHIP under emulated network conditions, published from
+  OBS Studio and FFmpeg into a receiver per protocol.
+license: Apache-2.0
+version: "1.0.0"
+date-released: "2026-12-11"
+authors:
+  - family-names: Bartaburu
+    given-names: Joaquín
+    affiliation: Qualabs
+  - family-names: Bogarín
+    given-names: Gastón
+    affiliation: Qualabs
+  - family-names: Ferreiro
+    given-names: Santiago
+    affiliation: Qualabs
+  - family-names: Santurio
+    given-names: Emil
+    affiliation: Qualabs
+keywords:
+  - MOQT
+  - Media over QUIC
+  - SRT
+  - RTMP
+  - WebRTC
+  - live contribution
+  - benchmark

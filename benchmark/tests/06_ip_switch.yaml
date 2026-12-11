@@ -1,0 +1,22 @@
+name: "Stream Continuity After IP Switch"
+protocols: [moq-obs, moq-ffmpeg, srt-obs-0, srt-obs-120, srt-ffmpeg-0, srt-ffmpeg-120, rtmp-obs, rtmp-ffmpeg, webrtc-obs, webrtc-ffmpeg]
+tracks: video
+metrics:
+  - frames_lost
+  - frames_lost_i
+  - frames_lost_p
+  - frames_missing_between_sessions
+  - session_gap_ms
+  - frames_out_of_order
+  - video_drop_count
+  - video_drop_avg_ms
+  - avg_latency_ms
+  - p50_latency_ms
+  - sample_count
+phases:
+  - label: "Pre-IP-change"
+    duration: 30
+  - label: "Post-IP-change"
+    action: ip_change
+    new_ip: "10.0.1.21"
+    duration: 30
