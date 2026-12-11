@@ -8,6 +8,8 @@ abstract: >-
   SRT, RTMP and WebRTC/WHIP under emulated network conditions, published from
   OBS Studio and FFmpeg into a receiver per protocol.
 license: Apache-2.0
+repository-code: "https://github.com/qualabs/moq-contribution-benchmark"
+url: "https://github.com/qualabs/moq-contribution-benchmark"
 version: "1.0.0"
 date-released: "2026-12-11"
 authors:
