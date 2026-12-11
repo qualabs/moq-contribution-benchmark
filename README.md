@@ -67,9 +67,13 @@ The publishers need binaries this repository does not build:
 - `publishers/obs/dist/`: one `obs-studio-*.deb` and one `obs-moq-*.deb` (OBS Studio built with WHIP, and the obs-moq
   plugin).
 
-They are currently built from private forks of FFmpeg and x264 and will be published in a later release. The builds our
-measurement rounds used are identified by the sha256 of each artifact, and their component commits listed, in
-[docs/provenance.md](docs/provenance.md). The MoQ receiver builds libmoq from the public
+The binaries themselves will be published in a later release. The FFmpeg source is public: the builds our measurement
+rounds used were compiled from a tree identical to
+[openmoq/FFmpeg `b30809d1`](https://github.com/openmoq/FFmpeg/commit/b30809d120253c004eda83ed4a6df18bfa34394d)
+(built as qualabs/moq-mpeg `3bca28af`), linked against [qualabs/moq5](https://github.com/qualabs/moq5) `c55be9bc`
+(tag `mhv27-paper-libmoq`); x264 with the latency SEI comes from a fork that is not public yet. Later openmoq/FFmpeg
+commits (publisher priorities, LOC capture time, interleaving) are not in the measured build. The sha256 of each
+artifact and every component commit are in [docs/provenance.md](docs/provenance.md). The MoQ receiver builds libmoq from the public
 [qualabs/moq5](https://github.com/qualabs/moq5) at the commit our measurement rounds used (tag `mhv27-paper-libmoq`), so it needs nothing
 from `dist/`. Each `dist/` directory has a README with the details.
 

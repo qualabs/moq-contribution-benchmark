@@ -89,12 +89,27 @@ Every media build above was built from the same component commits:
 
 | Component | Repository | Commit |
 |---|---|---|
-| FFmpeg (with the MoQ muxer) | qualabs/moq-mpeg (private) | `3bca28aff75a5cc689802612af0726f6017bbf1d` |
+| FFmpeg (with the MoQ muxer) | [openmoq/FFmpeg](https://github.com/openmoq/FFmpeg/commit/b30809d120253c004eda83ed4a6df18bfa34394d) | `b30809d120253c004eda83ed4a6df18bfa34394d` (tree `c6597bc04220b1db3ee2bfcc91f34fa294442fd0`); built as qualabs/moq-mpeg `3bca28aff75a5cc689802612af0726f6017bbf1d`, see below |
 | x264 (with the latency SEI) | qualabs/moq-x264 (private) | `648699ee2cd3fa57b4387aee9adaf6660cbc7fa1` |
 | libmoq | [qualabs/moq5](https://github.com/qualabs/moq5) | `c55be9bc681cc356c748d9b95884e56beca82d98` (tag `mhv27-paper-libmoq`) |
 | OBS Studio | [openmoq/obs-studio](https://github.com/openmoq/obs-studio) | `d07a5781a7b9fbf5e3b08cfbdc31ff3344db6fc6` |
 | obs-moq | [openmoq/openmoq-plugin](https://github.com/openmoq/openmoq-plugin) | `f9f42fc19faff1389dc67e4de52df3bfe748d8b4` |
 | libdatachannel | [paullouisageneau/libdatachannel](https://github.com/paullouisageneau/libdatachannel) | `v0.24.6` (`6b1e2e620f1e37f0eafeee702eaea0043cb305fd`) |
+
+The builds compiled FFmpeg from `3bca28aff75a5cc689802612af0726f6017bbf1d` of a private fork, qualabs/moq-mpeg. That
+commit has the same tree (`c6597bc04220b1db3ee2bfcc91f34fa294442fd0`) as the public
+[openmoq/FFmpeg `b30809d1`](https://github.com/openmoq/FFmpeg/commit/b30809d120253c004eda83ed4a6df18bfa34394d)
+("Feat: multitrack", 2026-10-19), so the source is identical and only the history differs; `b30809d1` is on
+openmoq/FFmpeg's `master` and is contained in its tags `moq-0.1.0` and `moq-0.2.0`. Against upstream FFmpeg the MoQ
+support is `libavformat/moqenc.c` plus one line each in `configure`, `libavformat/Makefile` and
+`libavformat/allformats.c`. Its `configure` only requires `libmoq-service >= 0.1.0`, so the libmoq the binaries link is
+the one in the table: qualabs/moq5 `c55be9bc681cc356c748d9b95884e56beca82d98` (tag `mhv27-paper-libmoq`).
+
+Later openmoq/FFmpeg commits change the muxer's behaviour and are not in the measured build: explicit publisher
+priorities (audio 64, video 128, where the measured build used libmoq's default), a different version offer under
+`moq_draft=auto`, stricter parsing of `moq_namespace`, the LOC capture time taken as a shared offset plus the packet's
+pts instead of the wall clock per packet, and no interleaving wait after the first packet. The last two change what
+latency measurements mean, so results from a build that includes them are not comparable with these rounds.
 
 OBS Studio, obs-moq and libdatachannel are only in the `20261030-194143-*` builds. The MoQ receiver
 (`subscribers/moq/Dockerfile`) builds libmoq at the same commit: its `LIBMOQ_COMMIT` defaults to
