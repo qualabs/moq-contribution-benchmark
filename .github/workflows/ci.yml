@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        run: pip install -r requirements.txt
+      # The kernel and Docker tests skip unless their environment variables
+      # enable them, so this needs neither root nor a Docker daemon.
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -t .
+
+  infra-gcp:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: infra/gcp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The dry runs archive HEAD and HEAD~1 of the checkout.
+          fetch-depth: 0
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+      - name: terraform init
+        run: terraform init -backend=false -input=false
+      - name: terraform validate
+        run: terraform validate
+      # Mocked provider: no GCP credentials are needed.
+      - name: terraform test
+        run: terraform test
+      - name: Startup script dry run
+        run: bash tests/dry-run.sh
+      - name: run-round.sh dry run
+        run: bash tests/run-round-dry-run.sh
+      - name: rate-check tests
+        run: python3 -I tests/rate-check-test.py

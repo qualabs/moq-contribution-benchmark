@@ -1,0 +1,10 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
+terraform.tfstate.d/
+run-vars/
+rounds/*
+!rounds/example.tfvars.example
+round-state/

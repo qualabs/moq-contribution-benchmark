@@ -1,0 +1,55 @@
+# Copy to rounds/<round_id>.tfvars (gitignored): one file per round, named
+# after its round_id, which is also the round's Terraform workspace. What
+# every round shares (project, deployer identity, bucket) stays in
+# terraform.tfvars. run-round.sh writes the cells map and max_run_seconds.
+round_id       = "example-s1"
+harness_commit = "REPLACE-with-the-full-40-character-commit-of-the-source-tarball"
+media_build_id = "REPLACE-with-the-folder-under-gs://<bucket>/media-builds/"
+
+# Suites of benchmark/tests/ (1, 2, 3, 5, 6, 7), run in this order by every
+# replica, each on every lane. The compose profiles derive from the lanes.
+# A full round runs 1, 2, 3, 5 and 6: suite 7 (track preservation) is left out
+# for now, since the rounds are video only. With the ten lanes below, the
+# estimate is about 2.4 h per replica, a hard cap of about 3.65 h.
+tests = ["1", "2", "3", "5", "6"]
+lanes = ["moq-obs", "moq-ffmpeg", "srt-obs-0", "srt-obs-120", "srt-ffmpeg-0", "srt-ffmpeg-120", "rtmp-obs", "rtmp-ffmpeg", "webrtc-obs", "webrtc-ffmpeg"]
+
+machine_type     = "t2d-standard-8" # or "c2d-standard-16" with threads_per_core = 1
+threads_per_core = null             # 1 or 2; not allowed on T2D
+
+replicas     = 3
+max_parallel = 2 # lowered further to what the CPU quotas leave room for
+max_attempts = 2 # per replica, after infrastructure failures only
+
+region = "us-west1"
+zones  = ["us-west1-a", "us-west1-b"] # in order of preference; a stockout moves the cell to the next
+
+max_round_hours = 4 # ceiling on each cell's estimated hard cap
+
+# CPU pinning, all four or none (README, "CPU pinning"). The allocation for
+# t2d-standard-8 (CPUs 0-7): five CPUs for the publisher, whose OBS lanes use
+# about 3.5, one each for the subscriber and housekeeping, and CPU 0 left to
+# the kernel and dockerd. The ids are the guest's: re-check them for another
+# machine type.
+publisher_cpuset    = "1-5"
+subscriber_cpuset   = "6"
+housekeeping_cpuset = "7"
+video_x264_threads  = 5
+
+# Defaults, listed for visibility.
+# assign_external_ip      = true
+# allow_iap_ssh           = true
+# keep_vm_on_failure      = false
+# cpu_sample_seconds      = 1
+# allow_missing_buildinfo = false
+# buildinfo_waiver        = ""
+# measure_interface_rate  = false # interceptor counters per lane, every second
+# capture_pcap            = false # tcpdump of the publisher side, per lane
+# pcap_snaplen            = 128   # bytes per packet; 0 keeps whole packets
+# kernel_congestion_control = null # "cubic" or "bbr": the RTMP lanes' TCP (README)
+# seed_base                 = null # a whole number: --seed per replica and suite (README)
+#
+# R1's harness (tag v1.2.0), for the bridge: README, "R1's harness".
+# harness_layout = "r1-v1.2.0"
+# lane_profiles  = { rtmp = "rtmp", srt-0 = "srt", webrtc = "webrtc-gstreamer", moq-direct = "moq-direct" }
+# (and no media_build_id, no CPU pinning)

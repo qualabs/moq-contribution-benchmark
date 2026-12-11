@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (gitignored) and fill in: what every round shares.
+# Each round has its own file, rounds/<round_id>.tfvars (see
+# rounds/example.tfvars.example and README, "Running a round").
+project_id          = "my-gcp-project"
+expected_project_id = "my-gcp-project"
+# Exactly one of these two (see README, "Deploying from your own account").
+credentials_file = "REPLACE-with-the-path-to-the-bench-deployer-key.json"
+# impersonate_service_account = "bench-deployer@my-gcp-project.iam.gserviceaccount.com"
+bucket = "my-bench-bucket"

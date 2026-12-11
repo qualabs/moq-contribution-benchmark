@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""Send-rate check of a round.
+
+  rate-check references --results DIR --output rates.json [--test 5] [--lanes a,b] [--ledger FILE] [--report-only]
+  rate-check check      --results DIR --references rates.json [--tolerance 10] [--lanes a,b] [--tests 1,2,5]
+                        [--ledger FILE] [--json FILE] [--report-only]
+
+DIR is a round's downloaded results: round-state/<round>/results (or the
+<round> directory in it, or any directory whose children are the replicas),
+laid out as <round>/rNN/aN/results/<test>_<ts>/<lane_dir>/. Each test case
+directory has the harness's report.json and run.log; each lane directory has
+the interceptor-net.csv the cell writes when measure_interface_rate is on.
+
+The send rate of a lane in a phase is the publisher-net rx_bytes of
+interceptor-net.csv (L2, what the publisher put on the wire, retransmissions
+included): the difference between the last and the first sample inside the
+phase window, over the time between them, in Mbps.
+
+The phase window is the harness's: timing_by_lane of report.json (start_epoch_ms
+to end_epoch_ms, the harness at ad0c010 ends each phase where the next one is
+applied), else the lane's "Collecting data ... start_ns=" and "Collecting data
+done. end_ns=" lines of the case's run.log (R1's harness, whose report.json
+holds the first lane's timing only). The top-level timing of a phase is never
+used: it is the first lane's.
+
+The checked phase of a test case is its first phase without impairment: loss
+0, jitter 0, no rate limit (a cap of 50 Mbps or more, ten times what any lane
+sends, limits nothing: suite 8's baseline caps at 100mbit), no disconnect,
+and a delay equal to the smallest
+delay of the case's phases other than its disconnects (its base delay: suite 2
+emulates 30 ms in every phase, so its baseline qualifies; a disconnect records
+0 ms). report.json does not record a phase's
+action, so an ip_change phase with no network change would qualify; at
+ad0c010 none is the first.
+
+references: per lane, the send rate in the checked phase of every case of
+--test (5 by default: cases 5.1 and 5.2, whose Baseline is 20 s at 0 ms with
+no impairment) in every replica, pooled; the reference is the median of all
+those values. With more than one case, the median of each case is recorded
+too, and their spread, (max - min) / min of the case medians (|a - b| /
+min(a, b) for two), is flagged when it exceeds 2 %: a warning, the reference
+is still the pooled median. Into rates.json:
+{lane: {mbps, replicas, source_round, test, phase, values, cases,
+case_spread_pct, case_spread_flag}}, values keyed rNN/aN/<case>.
+
+check: for every attempt, test case and lane, the send rate in the checked
+phase against the lane's reference. PASS when it is within +-tolerance %,
+REPEAT outside, NO-DATA when the reference, the report, the window, the
+counters or enough samples are missing: nothing passes without a rate. Every
+phase's offered rate and delivered/offered (server-net tx_bytes over
+publisher-net rx_bytes) are reported for information only.
+
+The attempts are the succeeded ones of --ledger (run-round.sh's ledger.json),
+else the highest-numbered attempt of each replica. Markdown goes to stdout.
+Exit 0; 1 when a row is REPEAT or NO-DATA, unless --report-only; 2 on bad input.
+"""
+
+import argparse
+import csv
+import json
+import re
+import statistics
+import sys
+from pathlib import Path
+
+COUNTERS_FILE = "interceptor-net.csv"
+COUNTERS_HEADER = ["ts_us", "interface", "role", "rx_bytes", "rx_packets", "tx_bytes", "tx_packets"]
+PUBLISHER_ROLE = "publisher-net"
+SERVER_ROLE = "server-net"
+# The samples inside a window have to span at least this share of it.
+MIN_WINDOW_COVERAGE = 0.5
+DEFAULT_TOLERANCE_PERCENT = 10.0
+DEFAULT_REFERENCE_TEST = "5"
+# Case medians of a reference that differ by more than this are flagged.
+CASE_SPREAD_LIMIT_PERCENT = 2.0
+PASS, REPEAT, NO_DATA = "PASS", "REPEAT", "NO-DATA"
+
+REPLICA_DIR = re.compile(r"^r\d+$")
+ATTEMPT_DIR = re.compile(r"^a(\d+)$")
+CASE_DIR = re.compile(r"^test(\d+)(?:-(\d+))?_")
+RULE_LINE = re.compile(r"^=+$")
+PHASE_LINE = re.compile(r"^  --- (.*) ---$")
+START_LINE = re.compile(r"Collecting data \(.*\)\.\.\. start_ns=(\d+)")
+END_LINE = re.compile(r"Collecting data done\. end_ns=(\d+)")
+QUANTITY = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([a-z%]*)\s*$")
+TIME_UNITS_MS = {"": 1.0, "ms": 1.0, "s": 1000.0, "us": 0.001}
+RATE_UNITS_MBPS = {"bit": 1e-6, "kbit": 1e-3, "mbit": 1.0, "gbit": 1e3}
+# A rate cap at or above this limits none of the lanes, which send below 5 Mbps:
+# suite 8's baseline caps at 100mbit only to set up the htb its steps change.
+UNCONSTRAINED_RATE_MBPS = 50.0
+
+
+class InputError(Exception):
+    """Input that makes the whole run meaningless (exit 2)."""
+
+
+# --- layout -----------------------------------------------------------------
+
+
+def find_replicas_parent(root: Path) -> Path:
+    """The directory whose children are the replicas rNN: root, or one or two
+    levels below it."""
+    for candidate in [root, *sorted(root.glob("*")), *sorted(root.glob("*/*"))]:
+        if candidate.is_dir() and any(
+            child.is_dir() and REPLICA_DIR.match(child.name) for child in candidate.iterdir()
+        ):
+            return candidate
+    raise InputError(f"no replica directories (rNN) under {root}")
+
+
+def succeeded_attempts(ledger_path: Path) -> dict[str, list[int]]:
+    ledger = json.loads(ledger_path.read_text())
+    return {
+        replica: [a["attempt"] for a in entry.get("attempts", []) if a.get("outcome") == "succeeded"]
+        for replica, entry in ledger.get("replicas", {}).items()
+    }
+
+
+def attempt_dirs(replicas_parent: Path, ledger_path: Path | None) -> list[tuple[str, int, Path]]:
+    """(replica, attempt, attempt/results) for every attempt to read."""
+    chosen = succeeded_attempts(ledger_path) if ledger_path else None
+    found = []
+    for replica_dir in sorted(p for p in replicas_parent.iterdir() if p.is_dir() and REPLICA_DIR.match(p.name)):
+        attempts = sorted(
+            int(ATTEMPT_DIR.match(p.name).group(1))
+            for p in replica_dir.iterdir()
+            if p.is_dir() and ATTEMPT_DIR.match(p.name)
+        )
+        if chosen is not None:
+            attempts = [a for a in attempts if a in chosen.get(replica_dir.name, [])]
+        elif attempts:
+            attempts = attempts[-1:]
+        found += [(replica_dir.name, a, replica_dir / f"a{a}" / "results") for a in attempts]
+    return found
+
+
+def case_dirs(attempt_results: Path) -> list[Path]:
+    if not attempt_results.is_dir():
+        return []
+    return sorted(p for p in attempt_results.iterdir() if p.is_dir() and CASE_DIR.match(p.name))
+
+
+def test_id_from_dir(case_dir: Path) -> str:
+    match = CASE_DIR.match(case_dir.name)
+    return match.group(1) if match.group(2) is None else f"{match.group(1)}.{match.group(2)}"
+
+
+def case_belongs_to_test(case_test_id: str, test: str) -> bool:
+    """Test 5 is cases 5.1 and 5.2; test 5.1 is that case only."""
+    return case_test_id == test or case_test_id.startswith(f"{test}.")
+
+
+# --- one test case -----------------------------------------------------------
+
+
+class Case:
+    """A test case directory: its report.json and the lane sections of run.log."""
+
+    def __init__(self, directory: Path):
+        self.directory = directory
+        self.problem = None
+        self.test_id = test_id_from_dir(directory)
+        self.lane_names: dict[str, str] = {}
+        self.phases: list[dict] = []
+        self.run_log_windows: dict[str, list[tuple[str, int, int]]] = {}
+        report_path = directory / "report.json"
+        try:
+            report = json.loads(report_path.read_text())
+        except (OSError, ValueError) as error:
+            self.problem = f"no readable report.json ({error.__class__.__name__})"
+            return
+        self.test_id = str(report.get("test_id", self.test_id))
+        self.lane_names = {lane_dir: name for name, lane_dir in (report.get("csv_dirs") or {}).items()}
+        self.phases = report.get("phases") or []
+        run_log = directory / "run.log"
+        if run_log.is_file():
+            self.run_log_windows = parse_run_log(run_log.read_text(errors="replace"))
+
+    def window(self, lane_name: str, index: int) -> tuple[int, int, str] | None:
+        """(start_ns, end_ns, source) of phase index for the lane."""
+        timing = (self.phases[index].get("timing_by_lane") or {}).get(lane_name)
+        if timing and timing.get("end_epoch_ms") is not None:
+            start_ms = timing.get("start_epoch_ms")
+            if start_ms is None:
+                start_ms = timing.get("applied_epoch_ms")
+            if start_ms is not None:
+                return start_ms * 1_000_000, timing["end_epoch_ms"] * 1_000_000, "report.json"
+        windows = self.run_log_windows.get(lane_name, [])
+        if index < len(windows) and windows[index][0] == self.phases[index].get("label"):
+            return windows[index][1], windows[index][2], "run.log"
+        return None
+
+
+def parse_run_log(text: str) -> dict[str, list[tuple[str, int, int]]]:
+    """Lane name to [(phase label, start_ns, end_ns)], from the harness's
+    banner (a name between two rules of '=') and its Collecting data lines."""
+    lines = text.splitlines()
+    windows: dict[str, list[tuple[str, int, int]]] = {}
+    lane = label = None
+    start = None
+    for i, line in enumerate(lines):
+        if RULE_LINE.match(line) and i + 2 < len(lines) and RULE_LINE.match(lines[i + 2]):
+            lane = lines[i + 1].strip()
+            windows[lane] = []
+            label = start = None
+        elif lane is not None and (match := PHASE_LINE.match(line)):
+            label, start = match.group(1), None
+        elif lane is not None and (match := START_LINE.search(line)):
+            start = int(match.group(1))
+        elif lane is not None and label is not None and start is not None and (match := END_LINE.search(line)):
+            windows[lane].append((label, start, int(match.group(1))))
+            label = start = None
+    return windows
+
+
+# --- the phase without impairment ----------------------------------------------
+
+
+def quantity(value, units: dict[str, float] | None) -> float | None:
+    """A netem quantity ("30ms", "1%", None) as a number in the unit of
+    units' 1.0, None when unparseable."""
+    if value is None or value == "":
+        return 0.0
+    match = QUANTITY.match(str(value).lower())
+    if not match:
+        return None
+    number, unit = float(match.group(1)), match.group(2)
+    if units is None:
+        return number if unit in ("", "%") else None
+    return number * units[unit] if unit in units else None
+
+
+def impairments(network: dict, base_delay_ms: float) -> list[str]:
+    """Why a phase's network is impaired; empty when it is not."""
+    found = []
+    loss = quantity(network.get("loss"), None)
+    jitter = quantity(network.get("jitter"), TIME_UNITS_MS)
+    delay = quantity(network.get("delay"), TIME_UNITS_MS)
+    if loss is None or loss != 0:
+        found.append(f"loss {network.get('loss')}")
+    if jitter is None or jitter != 0:
+        found.append(f"jitter {network.get('jitter')}")
+    if delay is None or delay != base_delay_ms:
+        found.append(f"delay {network.get('delay')} (base {base_delay_ms:g} ms)")
+    if network.get("rate") not in (None, "") and not unconstrained_rate(network.get("rate")):
+        found.append(f"rate {network.get('rate')}")
+    if network.get("disconnect"):
+        found.append("disconnect")
+    return found
+
+
+def unconstrained_rate(rate) -> bool:
+    """Whether a rate cap is far enough above every lane's send rate to limit
+    nothing; an unparseable rate counts as a limit."""
+    mbps = quantity(rate, RATE_UNITS_MBPS)
+    return mbps is not None and mbps >= UNCONSTRAINED_RATE_MBPS
+
+
+def base_delay_ms(phases: list[dict]) -> float:
+    """The smallest delay of the case's phases, leaving out the disconnects: a
+    disconnect blocks forwarding and clears the shaping, so the report records
+    it with 0 ms, which is no base delay (suite 10's second case)."""
+    delays = [quantity((p.get("network") or {}).get("delay"), TIME_UNITS_MS)
+              for p in phases if not (p.get("network") or {}).get("disconnect")]
+    delays = [d for d in delays if d is not None]
+    return min(delays) if delays else 0.0
+
+
+def checked_phase(phases: list[dict]) -> int | None:
+    """Index of the first phase without impairment."""
+    base = base_delay_ms(phases)
+    for index, phase in enumerate(phases):
+        if "network" in phase and not impairments(phase["network"], base):
+            return index
+    return None
+
+
+# --- counters ----------------------------------------------------------------
+
+
+def read_counters(path: Path) -> dict[str, list[tuple[int, int, int]]]:
+    """Role to [(ts_ns, rx_bytes, tx_bytes)] in file order."""
+    samples: dict[str, list[tuple[int, int, int]]] = {}
+    with path.open(newline="") as handle:
+        reader = csv.reader(handle)
+        header = next(reader, None)
+        if header != COUNTERS_HEADER:
+            raise ValueError(f"unexpected header {header}")
+        for row in reader:
+            if len(row) != len(COUNTERS_HEADER):
+                continue
+            samples.setdefault(row[2], []).append((int(row[0]) * 1000, int(row[3]), int(row[5])))
+    return samples
+
+
+def rate_mbps(samples: list[tuple[int, int, int]], start_ns: int, end_ns: int, field: int) -> tuple[float | None, str]:
+    """Mbps of counter field (1 rx, 2 tx) between the first and the last
+    sample inside [start_ns, end_ns], or None and why."""
+    inside = [s for s in samples if start_ns <= s[0] <= end_ns]
+    if len(inside) < 2:
+        return None, f"{len(inside)} sample(s) in the window"
+    if any(b[field] < a[field] or b[0] <= a[0] for a, b in zip(inside, inside[1:])):
+        return None, "counter reset or clock going back in the window"
+    span = inside[-1][0] - inside[0][0]
+    if span < MIN_WINDOW_COVERAGE * (end_ns - start_ns):
+        return None, f"samples span {span / 1e9:.1f} s of a {(end_ns - start_ns) / 1e9:.1f} s window"
+    return (inside[-1][field] - inside[0][field]) * 8 / (span / 1e9) / 1e6, ""
+
+
+# --- measuring a lane -----------------------------------------------------------
+
+
+def lane_phase_rates(case: Case, lane: str) -> dict:
+    """The lane's checked phase and per-phase offered and delivered rates:
+    {phase_index, phase, rate, problem, window_source, phases: [...]}."""
+    result = {"phase_index": None, "phase": None, "rate": None, "problem": "", "window_source": None, "phases": []}
+    if case.problem:
+        result["problem"] = case.problem
+        return result
+    name = case.lane_names.get(lane)
+    if name is None:
+        result["problem"] = "lane not in report.json csv_dirs (not run, or ended in error)"
+        return result
+    index = checked_phase(case.phases)
+    if index is None:
+        result["problem"] = "no phase without impairment in report.json"
+        return result
+    result["phase_index"], result["phase"] = index, case.phases[index].get("label")
+    counters_path = case.directory / lane / COUNTERS_FILE
+    try:
+        counters = read_counters(counters_path)
+    except FileNotFoundError:
+        result["problem"] = f"no {COUNTERS_FILE}"
+        return result
+    except (OSError, ValueError) as error:
+        result["problem"] = f"unreadable {COUNTERS_FILE}: {error}"
+        return result
+    publisher, server = counters.get(PUBLISHER_ROLE, []), counters.get(SERVER_ROLE, [])
+    for i, phase in enumerate(case.phases):
+        window = case.window(name, i)
+        entry = {"phase": phase.get("label"), "offered_mbps": None, "delivered_mbps": None,
+                 "delivered_over_offered": None, "problem": ""}
+        if window is None:
+            entry["problem"] = "no phase window"
+        else:
+            entry["offered_mbps"], entry["problem"] = rate_mbps(publisher, window[0], window[1], 1)
+            entry["delivered_mbps"], _ = rate_mbps(server, window[0], window[1], 2)
+            if entry["offered_mbps"] and entry["delivered_mbps"] is not None:
+                entry["delivered_over_offered"] = entry["delivered_mbps"] / entry["offered_mbps"]
+            if i == index:
+                result["window_source"] = window[2]
+        result["phases"].append(entry)
+    checked = result["phases"][index]
+    result["rate"], result["problem"] = checked["offered_mbps"], checked["problem"]
+    if not publisher and result["rate"] is None:
+        result["problem"] = f"no {PUBLISHER_ROLE} rows in {COUNTERS_FILE}"
+    return result
+
+
+# --- modes -------------------------------------------------------------------
+
+
+def split_list(value: str | None) -> list[str]:
+    return [item.strip() for item in (value or "").split(",") if item.strip()]
+
+
+def fmt(value: float | None, digits: int = 3) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def case_spread_percent(case_medians: dict[str, float]) -> float | None:
+    """(max - min) / min of the case medians, in %; None with one case."""
+    if len(case_medians) < 2:
+        return None
+    low, high = min(case_medians.values()), max(case_medians.values())
+    return (high - low) / low * 100
+
+
+def references(args) -> int:
+    replicas_parent = find_replicas_parent(Path(args.results))
+    source_round = replicas_parent.name
+    attempts = attempt_dirs(replicas_parent, Path(args.ledger) if args.ledger else None)
+    if not attempts:
+        raise InputError(f"no attempts under {replicas_parent}")
+    expected = split_list(args.lanes)
+    cases_by_attempt = []
+    for replica, attempt, results in attempts:
+        cases = [Case(d) for d in case_dirs(results)]
+        cases_by_attempt.append((replica, attempt, [c for c in cases if case_belongs_to_test(c.test_id, args.test)]))
+    case_ids = sorted({c.test_id for _, _, cases in cases_by_attempt for c in cases})
+    # values[lane][case][rNN/aN] = Mbps
+    values: dict[str, dict[str, dict[str, float]]] = {}
+    phases: dict[str, set] = {}
+    problems: list[tuple[str, str, str]] = []
+    for replica, attempt, cases in cases_by_attempt:
+        present = {c.test_id for c in cases}
+        if not cases:
+            problems += [(replica, lane, f"no case of test {args.test}") for lane in expected or ["*"]]
+        else:
+            problems += [(replica, lane, f"no case {case_id}")
+                         for case_id in case_ids if case_id not in present for lane in expected or ["*"]]
+        for case in cases:
+            for lane in sorted(set(expected) | set(case.lane_names)):
+                measured = lane_phase_rates(case, lane)
+                if measured["rate"] is None:
+                    problems.append((replica, lane, f"{case.test_id}: {measured['problem']}"))
+                    continue
+                values.setdefault(lane, {}).setdefault(case.test_id, {})[f"{replica}/a{attempt}"] = measured["rate"]
+                phases.setdefault(lane, set()).add(measured["phase"])
+    rates = {}
+    for lane, by_case in sorted(values.items()):
+        pooled = {f"{run}/{case_id}": mbps for case_id, by_run in sorted(by_case.items())
+                  for run, mbps in sorted(by_run.items())}
+        case_medians = {case_id: statistics.median(by_run.values()) for case_id, by_run in sorted(by_case.items())}
+        spread = case_spread_percent(case_medians)
+        rates[lane] = {
+            "mbps": statistics.median(pooled.values()),
+            "replicas": len({run for by_run in by_case.values() for run in by_run}),
+            "source_round": source_round,
+            "test": args.test,
+            "phase": " / ".join(sorted(phases[lane])),
+            "values": pooled,
+            "cases": case_medians,
+            "case_spread_pct": spread,
+            "case_spread_flag": spread is not None and spread > CASE_SPREAD_LIMIT_PERCENT,
+        }
+    Path(args.output).write_text(json.dumps(rates, indent=2, sort_keys=True) + "\n")
+    print("## Send-rate references\n")
+    print(f"Round {source_round}, test {args.test} (cases {', '.join(case_ids) or '-'}), first phase without "
+          "impairment; median of the values of every case and replica.\n")
+    print("| Lane | Phase | Mbps | Replicas | Values | Min | Max | Case medians | Case spread % |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for lane, entry in rates.items():
+        medians = ", ".join(f"{case_id} {fmt(mbps)}" for case_id, mbps in entry["cases"].items())
+        print(f"| {lane} | {entry['phase']} | {fmt(entry['mbps'])} | {entry['replicas']} | {len(entry['values'])} | "
+              f"{fmt(min(entry['values'].values()))} | {fmt(max(entry['values'].values()))} | {medians} | "
+              f"{fmt(entry['case_spread_pct'], 1)} |")
+    for lane, entry in rates.items():
+        if entry["case_spread_flag"]:
+            print(f"\nWARNING: {lane}: the case medians differ by {entry['case_spread_pct']:.1f} % "
+                  f"(over {CASE_SPREAD_LIMIT_PERCENT:g} %); the reference is still the median of all of them.", end="")
+    for replica, lane, problem in problems:
+        print(f"\n{NO_DATA}: {replica} {lane}: {problem}", end="")
+    print()
+    return 1 if problems and not args.report_only else 0
+
+
+def classify(rate: float | None, reference: float, tolerance: float) -> tuple[str, float | None]:
+    if rate is None:
+        return NO_DATA, None
+    deviation = (rate - reference) / reference * 100
+    return (PASS if abs(deviation) <= tolerance else REPEAT), deviation
+
+
+def check(args) -> int:
+    try:
+        refs = json.loads(Path(args.references).read_text())
+        ref_mbps = {lane: float(entry["mbps"]) for lane, entry in refs.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise InputError(f"bad references file {args.references}: {error}")
+    replicas_parent = find_replicas_parent(Path(args.results))
+    attempts = attempt_dirs(replicas_parent, Path(args.ledger) if args.ledger else None)
+    if not attempts:
+        raise InputError(f"no attempts under {replicas_parent}")
+    lanes = split_list(args.lanes) or sorted(ref_mbps)
+    tests = split_list(args.tests)
+    rows, info = [], []
+    for replica, attempt, results in attempts:
+        cases = [Case(d) for d in case_dirs(results)]
+        for test in tests:
+            if not any(case_belongs_to_test(c.test_id, test) for c in cases):
+                rows += [dict(replica=replica, attempt=attempt, test=test, lane=lane, phase=None, mbps=None,
+                              reference=ref_mbps.get(lane), deviation=None, status=NO_DATA,
+                              detail=f"no case of test {test}", window_source=None) for lane in lanes]
+        for case in cases:
+            if tests and not any(case_belongs_to_test(case.test_id, t) for t in tests):
+                continue
+            for lane in lanes:
+                measured = lane_phase_rates(case, lane)
+                reference = ref_mbps.get(lane)
+                if reference is None:
+                    status, deviation, detail = NO_DATA, None, "no reference for the lane"
+                else:
+                    status, deviation = classify(measured["rate"], reference, args.tolerance)
+                    detail = measured["problem"]
+                rows.append(dict(replica=replica, attempt=attempt, test=case.test_id, lane=lane,
+                                 phase=measured["phase"], mbps=measured["rate"], reference=reference,
+                                 deviation=deviation, status=status, detail=detail,
+                                 window_source=measured["window_source"]))
+                info += [dict(replica=replica, attempt=attempt, test=case.test_id, lane=lane, **p)
+                         for p in measured["phases"]]
+    counts = {s: sum(r["status"] == s for r in rows) for s in (PASS, REPEAT, NO_DATA)}
+    if args.json:
+        Path(args.json).write_text(json.dumps(
+            {"references": args.references, "tolerance_percent": args.tolerance, "counts": counts,
+             "checks": rows, "phases": info}, indent=2) + "\n")
+    print(render_check(rows, info, counts, args, lanes, refs))
+    return 1 if (counts[REPEAT] or counts[NO_DATA]) and not args.report_only else 0
+
+
+def render_check(rows, info, counts, args, lanes, refs) -> str:
+    sources = sorted({str(e.get("source_round")) for e in refs.values() if isinstance(e, dict)})
+    out = ["## Send-rate check", "",
+           f"References {args.references} (round {', '.join(sources) or '-'}); tolerance +-{args.tolerance:g} %; "
+           "the checked phase of each test case is its first phase without impairment.", "",
+           f"{len(rows)} checks: {counts[PASS]} {PASS}, {counts[REPEAT]} {REPEAT}, {counts[NO_DATA]} {NO_DATA}.", "",
+           "| Replica | Attempt | Test | Lane | Phase | Mbps | Reference | Deviation % | Status | Detail |",
+           "|---|---|---|---|---|---|---|---|---|---|"]
+    for r in sorted(rows, key=lambda r: (r["replica"], r["attempt"], r["test"], lanes.index(r["lane"]))):
+        out.append(f"| {r['replica']} | {r['attempt']} | {r['test']} | {r['lane']} | {r['phase'] or '-'} | "
+                   f"{fmt(r['mbps'])} | {fmt(r['reference'])} | {fmt(r['deviation'], 1)} | {r['status']} | "
+                   f"{r['detail'] or '-'} |")
+    out += ["", "Offered Mbps (publisher-net rx) and delivered/offered (server-net tx over publisher-net rx) per "
+            "phase, median over the replicas; for information, they do not decide a repeat.", "",
+            "| Test | Phase | " + " | ".join(lanes) + " |", "|---|---|" + "---|" * len(lanes)]
+    keys = []
+    for p in info:
+        if (p["test"], p["phase"]) not in keys:
+            keys.append((p["test"], p["phase"]))
+    for test, phase in keys:
+        cells = []
+        for lane in lanes:
+            offered = [p["offered_mbps"] for p in info if (p["test"], p["phase"], p["lane"]) == (test, phase, lane)
+                       and p["offered_mbps"] is not None]
+            ratio = [p["delivered_over_offered"] for p in info
+                     if (p["test"], p["phase"], p["lane"]) == (test, phase, lane)
+                     and p["delivered_over_offered"] is not None]
+            cells.append(f"{fmt(statistics.median(offered) if offered else None)} "
+                         f"({fmt(statistics.median(ratio) if ratio else None)})")
+        out.append(f"| test {test} | {phase} | " + " | ".join(cells) + " |")
+    return "\n".join(out)
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog="rate-check", description="Send-rate check of a round.")
+    modes = parser.add_subparsers(dest="mode", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--results", required=True, help="the round's downloaded results directory")
+    common.add_argument("--ledger", help="run-round.sh's ledger.json: read its succeeded attempts only")
+    common.add_argument("--lanes", help="comma-separated lane directories expected in every case")
+    common.add_argument("--report-only", action="store_true", help="exit 0 even with REPEAT or NO-DATA")
+    refs = modes.add_parser("references", parents=[common], help="write rates.json")
+    refs.add_argument("--output", required=True, help="rates.json to write")
+    refs.add_argument("--test", default=DEFAULT_REFERENCE_TEST,
+                      help="test or test case of the references (5: cases 5.1 and 5.2)")
+    chk = modes.add_parser("check", parents=[common], help="check every run against rates.json")
+    chk.add_argument("--references", required=True, help="rates.json of rate-check references")
+    chk.add_argument("--tolerance", type=float, default=DEFAULT_TOLERANCE_PERCENT, help="percent (10)")
+    chk.add_argument("--tests", help="comma-separated tests of the round; a missing one is NO-DATA")
+    chk.add_argument("--json", help="write every check and phase rate here")
+    return parser.parse_args(argv)
+
+
+def main(argv) -> int:
+    args = parse_args(argv)
+    try:
+        return references(args) if args.mode == "references" else check(args)
+    except InputError as error:
+        print(f"rate-check: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
