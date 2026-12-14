@@ -10,8 +10,11 @@ cp <media-build>/obs-moq-*.deb publishers/obs/dist/
 The packages target Ubuntu 26.04 amd64. They are produced by a media build
 that compiles OBS Studio (openmoq/obs-studio), the obs-moq plugin
 (openmoq/openmoq-plugin), libmoq (qualabs/moq5) and libdatachannel from source.
-The media builds of our measurement rounds are not published yet; they will be in a
-later release, and the packages those rounds used are identified by sha256 in
+The media builds of our measurement rounds that include OBS are published as
+the `mhv27-paper-20261030-194143-*` pre-releases of
+[qualabs/moq-media-builds](https://github.com/qualabs/moq-media-builds/releases)
+(see the [README](../../../README.md#media-binaries)), and the packages those
+rounds used are identified by sha256 in
 [docs/provenance.md](../../../docs/provenance.md). Build obs-moq against the
 libmoq the receiver pins (`LIBMOQ_COMMIT` in `subscribers/moq/Dockerfile`).
 

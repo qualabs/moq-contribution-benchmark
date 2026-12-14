@@ -4,8 +4,8 @@ A benchmark harness for first-mile live contribution: it compares **IETF MOQT** 
 **WebRTC/WHIP** under emulated network conditions, each published by two tools, a patched **OBS Studio** and a patched
 **FFmpeg**, into a receiver per protocol. A paper describing the methodology and results is in preparation.
 
-This is the first public release: the harness and its documentation. The media binaries and the measured data will
-follow in later releases (see [Media binaries](#media-binaries) and [Data](#data)).
+This repository holds the harness and its documentation. The media binaries our measurement rounds used are published
+(see [Media binaries](#media-binaries)); the measured data will follow in a later release (see [Data](#data)).
 
 ## What it measures
 
@@ -67,8 +67,26 @@ The publishers need binaries this repository does not build:
 - `publishers/obs/dist/`: one `obs-studio-*.deb` and one `obs-moq-*.deb` (OBS Studio built with WHIP, and the obs-moq
   plugin).
 
-The binaries themselves will be published in a later release. The FFmpeg source is public: the builds our measurement
-rounds used were compiled from a tree identical to
+The binaries our measurement rounds used are published as pre-releases of
+[qualabs/moq-media-builds](https://github.com/qualabs/moq-media-builds), one per QUIC congestion control compiled into
+libmoq: [`mhv27-paper-20261030-194143-cubic`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261030-194143-cubic) and
+[`mhv27-paper-20261030-194143-bbr`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261030-194143-bbr) (FFmpeg and OBS), and
+[`mhv27-paper-20261117-bbr`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261117-bbr) and
+[`mhv27-paper-20261117-bbr1`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261117-bbr1) (FFmpeg only). Each carries its `BUILDINFO.md` and
+`SHA256SUMS`, and needs no account to download:
+
+```bash
+tag=mhv27-paper-20261030-194143-cubic
+url="https://github.com/qualabs/moq-media-builds/releases/download/$tag"
+mkdir "media-build-$tag" && cd "media-build-$tag"
+curl -fsSLO "$url/SHA256SUMS" && awk '{print $2}' SHA256SUMS | while read -r f; do curl -fsSLO "$url/$f"; done
+sha256sum -c SHA256SUMS && cd ..
+cp "media-build-$tag"/ffmpeg-*-linux-x86_64.tar.gz publishers/ffmpeg/dist/
+cp "media-build-$tag"/obs-studio-*.deb "media-build-$tag"/obs-moq-*.deb publishers/obs/dist/
+```
+
+qualabs/moq-media-builds also rebuilds them from source with Docker, and every repository it clones is public. The
+FFmpeg source is public: the builds our measurement rounds used were compiled from a tree identical to
 [openmoq/FFmpeg `b30809d1`](https://github.com/openmoq/FFmpeg/commit/b30809d120253c004eda83ed4a6df18bfa34394d)
 (built as qualabs/moq-mpeg `3bca28af`), linked against [qualabs/moq5](https://github.com/qualabs/moq5) `c55be9bc`
 (tag `mhv27-paper-libmoq`), and x264 with the latency SEI from

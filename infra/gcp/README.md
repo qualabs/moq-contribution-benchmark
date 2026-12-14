@@ -16,10 +16,11 @@ time.
   private repository our measurement rounds ran from; they do not exist in this one, whose tree is the snapshot described
   there.
 - **Your own media build.** `media_build_id` names a folder under `gs://<bucket>/media-builds/` holding the FFmpeg
-  tarball, its `BUILDINFO.md` and, for OBS lanes, the OBS packages. The media builds of our rounds are not published yet
-  (see the [README](../../README.md#media-binaries)); `cell_mode = "media-build"` builds one from source with qualabs/moq-media-builds,
-  which together with the FFmpeg fork it clones (qualabs/moq-mpeg) is not public yet, so that mode is not usable outside
-  Qualabs until both are published. x264 comes from the public [qualabs/moq-x264](https://github.com/qualabs/moq-x264).
+  tarball, its `BUILDINFO.md` and, for OBS lanes, the OBS packages. The media builds of our rounds are published as the
+  `mhv27-paper-*` pre-releases of [qualabs/moq-media-builds](https://github.com/qualabs/moq-media-builds/releases) (see
+  the [README](../../README.md#media-binaries)): copy a release's assets to `gs://<bucket>/media-builds/<media_build_id>/`.
+  Or build one from source with `cell_mode = "media-build"` (see the end of [Running a round](#running-a-round)), which
+  needs only public repositories.
 - **Round names.** R1 and R2 are our two measurement campaigns: R1 ran the earlier harness release
   `v1.2.0`, which is not part of this repository, and R2 the current harness. `harness_layout = "r1-v1.2.0"` and the
   test scenarios named `r1-*` exist to re-run that earlier release; they are kept for completeness and skipped by the
@@ -416,7 +417,17 @@ by `keep_vm_on_failure` is still destroyed by the next apply of the round or by 
 it outside a round.
 
 A media-build VM (`cell_mode = "media-build"`) is not run by `run-round.sh`: plan and apply it by hand in its own
-workspace with a one-cell map, for instance `-var 'cells={r01={zone="us-west1-a",attempt=1}}'`.
+workspace with a one-cell map, for instance `-var 'cells={r01={zone="us-west1-a",attempt=1}}'`. It reads
+qualabs/moq-media-builds at `media_build_commits.builder` as a `git archive` from `gs://<bucket>/sources/`, and its
+build clones every other source from public GitHub (qualabs/moq-x264, openmoq/FFmpeg, qualabs/moq5, picoquic, OBS)
+through the cell's egress, without credentials. The paper's builds used x264 `648699ee2cd3fa57b4387aee9adaf6660cbc7fa1`,
+FFmpeg `b30809d120253c004eda83ed4a6df18bfa34394d` (tree-identical to the private commit their `BUILDINFO.md` records)
+and libmoq `c55be9bc681cc356c748d9b95884e56beca82d98`. Upload the builder first:
+
+```bash
+git clone https://github.com/qualabs/moq-media-builds.git && cd moq-media-builds
+git archive --format=tar.gz <builder sha> | gcloud storage cp - gs://<bucket>/sources/moq-media-builds-<builder sha>.tar.gz
+```
 
 Offline checks, which never call GCP:
 

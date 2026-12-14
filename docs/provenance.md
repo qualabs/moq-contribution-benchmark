@@ -58,8 +58,13 @@ produced builds B3 and B4.
 ## Media builds
 
 The publishers and libmoq come from media builds that compile every component from source on Ubuntu 26.04.1 LTS x86_64.
-They are not published yet (see the [README](../README.md#media-binaries)); until they are, the sha256 below identify
-the exact artifacts each round used. Each build also ships a `BUILDINFO.md` listing its component commits.
+Each is published, byte-identical, as a pre-release of [qualabs/moq-media-builds](https://github.com/qualabs/moq-media-builds):
+[`mhv27-paper-20261030-194143-cubic`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261030-194143-cubic),
+[`mhv27-paper-20261030-194143-bbr`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261030-194143-bbr),
+[`mhv27-paper-20261117-bbr`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261117-bbr) (B3) and
+[`mhv27-paper-20261117-bbr1`](https://github.com/qualabs/moq-media-builds/releases/tag/mhv27-paper-20261117-bbr1) (B4).
+The sha256 below identify the exact artifacts each round used and match each release's `SHA256SUMS`. Each build also
+ships a `BUILDINFO.md` listing its component commits.
 
 | Build | Built (UTC) | QUIC CC (libmoq) | Artifact | sha256 |
 |---|---|---|---|---|

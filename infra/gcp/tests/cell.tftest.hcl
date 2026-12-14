@@ -263,8 +263,8 @@ run "media_build_mode_writes_the_build" {
     media_build_commits = {
       builder = "4926795e98b31dbe974a5df4108e0dab1b19218a"
       x264    = "648699ee2cd3fa57b4387aee9adaf6660cbc7fa1"
-      ffmpeg  = "22a741c392ae505f630046a986fc75d0968cb191"
-      libmoq  = "c06511344b7dd4e3108d7cb11c34fa257809fc0a"
+      ffmpeg  = "b30809d120253c004eda83ed4a6df18bfa34394d"
+      libmoq  = "c55be9bc681cc356c748d9b95884e56beca82d98"
     }
   }
 
@@ -282,8 +282,8 @@ run "media_build_mode_writes_the_build" {
     condition = (google_compute_instance.cell["r01"].metadata["mhv27-sources-prefix"] == "gs://test-bucket/sources"
       && google_compute_instance.cell["r01"].metadata["mhv27-builder-commit"] == "4926795e98b31dbe974a5df4108e0dab1b19218a"
       && google_compute_instance.cell["r01"].metadata["mhv27-x264-commit"] == "648699ee2cd3fa57b4387aee9adaf6660cbc7fa1"
-      && google_compute_instance.cell["r01"].metadata["mhv27-ffmpeg-commit"] == "22a741c392ae505f630046a986fc75d0968cb191"
-      && google_compute_instance.cell["r01"].metadata["mhv27-libmoq-commit"] == "c06511344b7dd4e3108d7cb11c34fa257809fc0a"
+      && google_compute_instance.cell["r01"].metadata["mhv27-ffmpeg-commit"] == "b30809d120253c004eda83ed4a6df18bfa34394d"
+      && google_compute_instance.cell["r01"].metadata["mhv27-libmoq-commit"] == "c55be9bc681cc356c748d9b95884e56beca82d98"
     && google_compute_instance.cell["r01"].metadata["mhv27-media-build-components"] == "ffmpeg")
     error_message = "Every commit to build, the components and the sources prefix must reach the startup script."
   }
@@ -317,8 +317,8 @@ run "rejects_media_build_with_a_short_commit" {
     media_build_commits = {
       builder = "4926795"
       x264    = "648699ee2cd3fa57b4387aee9adaf6660cbc7fa1"
-      ffmpeg  = "22a741c392ae505f630046a986fc75d0968cb191"
-      libmoq  = "c06511344b7dd4e3108d7cb11c34fa257809fc0a"
+      ffmpeg  = "b30809d120253c004eda83ed4a6df18bfa34394d"
+      libmoq  = "c55be9bc681cc356c748d9b95884e56beca82d98"
     }
   }
 
@@ -926,8 +926,8 @@ run "rejects_a_media_build_on_several_vms" {
     media_build_commits = {
       builder = "4926795e98b31dbe974a5df4108e0dab1b19218a"
       x264    = "648699ee2cd3fa57b4387aee9adaf6660cbc7fa1"
-      ffmpeg  = "22a741c392ae505f630046a986fc75d0968cb191"
-      libmoq  = "c06511344b7dd4e3108d7cb11c34fa257809fc0a"
+      ffmpeg  = "b30809d120253c004eda83ed4a6df18bfa34394d"
+      libmoq  = "c55be9bc681cc356c748d9b95884e56beca82d98"
     }
     replicas = 2
     cells = {

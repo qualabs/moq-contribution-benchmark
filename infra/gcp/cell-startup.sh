@@ -62,6 +62,11 @@ readonly SELF_DELETE_ATTEMPTS=10
 readonly SELF_DELETE_RETRY_SECONDS=30
 readonly MEDIA_BUILD_DIR="${CELL_ROOT}/media-build"
 readonly MEDIA_BUILDER_IMAGE="moq-media-builder"
+# The public GitHub repositories a media build clones (owner/name), whatever
+# the builder commit's defaults are.
+readonly MEDIA_BUILD_X264_REPO="qualabs/moq-x264"
+readonly MEDIA_BUILD_FFMPEG_REPO="openmoq/FFmpeg"
+readonly MEDIA_BUILD_MOQ5_REPO="qualabs/moq5"
 # What a media build holds in media-builds/<media_build_id>/ and a benchmark
 # cell takes from it: exactly one file per glob, the OBS packages only when an
 # OBS profile is built. run-round.sh reads these three lines to check the
@@ -1556,14 +1561,14 @@ congestion_control_observed_json() {
 # --- media-build mode -------------------------------------------------------
 #
 # Runs qualabs/moq-media-builds without GitHub credentials: its own tree comes
-# as a git archive and the private repos it clones (qualabs/moq-x264 and
-# qualabs/moq-mpeg) as git bundles, all from gs://<bucket>/sources/. A bundle
-# keeps the history and the commit ID, which build-all.sh needs to check out
-# and to write BUILDINFO.md; a git archive has neither. Inside the container,
-# url.<bundle>.insteadOf points the github.com URLs of those two repos at the
-# bundles, so build-all.sh runs unchanged. qualabs/moq5 (libmoq), picoquic and
-# OBS are public and still come from GitHub. The output, its SHA256SUMS, the
-# log and status.json go to gs://<bucket>/media-builds/<media_build_id>/.
+# as a git archive from gs://<bucket>/sources/, and build-all.sh clones every
+# source from its public GitHub repository (egress through Cloud NAT or the
+# external IP): qualabs/moq-x264, openmoq/FFmpeg, qualabs/moq5 (libmoq),
+# picoquic and OBS. The repositories are passed explicitly, so a builder commit
+# whose defaults name another fork (qualabs/moq-mpeg before 2026-12-14) builds
+# the same sources; verify_media_build then checks the commits BUILDINFO.md
+# records. The output, its SHA256SUMS, the log and status.json go to
+# gs://<bucket>/media-builds/<media_build_id>/.
 
 wants_component() {
   [[ " ${MEDIA_BUILD_COMPONENTS} " == *" $1 "* ]]
@@ -1572,24 +1577,11 @@ wants_component() {
 fetch_media_build_sources() {
   enter_stage sources
   rm -rf "${MEDIA_BUILD_DIR}"
-  mkdir -p "${MEDIA_BUILD_DIR}/builder" "${MEDIA_BUILD_DIR}/bundles" "${MEDIA_BUILD_DIR}/out"
+  mkdir -p "${MEDIA_BUILD_DIR}/builder" "${MEDIA_BUILD_DIR}/out"
   local tarball="${MEDIA_BUILD_DIR}/moq-media-builds-${BUILDER_COMMIT}.tar.gz"
   gcloud storage cp "${SOURCES_PREFIX}/moq-media-builds-${BUILDER_COMMIT}.tar.gz" "${tarball}"
   require_archive_commit "${tarball}" "${BUILDER_COMMIT}"
   tar -xzf "${tarball}" -C "${MEDIA_BUILD_DIR}/builder"
-  fetch_bundle moq-x264 "${X264_COMMIT}"
-  fetch_bundle moq-mpeg "${FFMPEG_COMMIT}"
-}
-
-# fetch_bundle REPO COMMIT — the bundle must carry exactly one head, COMMIT.
-fetch_bundle() {
-  local repo="$1" commit="$2"
-  local bundle="${MEDIA_BUILD_DIR}/bundles/${repo}.bundle"
-  gcloud storage cp "${SOURCES_PREFIX}/${repo}-${commit}.bundle" "${bundle}"
-  local heads
-  heads="$(git bundle list-heads "${bundle}" | cut -d' ' -f1 | sort -u | paste -sd ' ' -)"
-  [[ "${heads}" == "${commit}" ]] || fail "${repo} bundle has heads '${heads}', expected only ${commit}"
-  log "${repo} bundle carries ${commit}"
 }
 
 run_media_build() {
@@ -1597,14 +1589,10 @@ run_media_build() {
   docker build --platform linux/amd64 -t "${MEDIA_BUILDER_IMAGE}" "${MEDIA_BUILD_DIR}/builder"
   docker run --rm --platform linux/amd64 \
     -e COMPONENTS="${MEDIA_BUILD_COMPONENTS}" \
-    -e X264_REF="${X264_COMMIT}" -e FFMPEG_REF="${FFMPEG_COMMIT}" -e MOQ5_REF="${LIBMOQ_COMMIT}" \
+    -e X264_REPO="${MEDIA_BUILD_X264_REPO}" -e X264_REF="${X264_COMMIT}" \
+    -e FFMPEG_REPO="${MEDIA_BUILD_FFMPEG_REPO}" -e FFMPEG_REF="${FFMPEG_COMMIT}" \
+    -e MOQ5_REPO="${MEDIA_BUILD_MOQ5_REPO}" -e MOQ5_REF="${LIBMOQ_COMMIT}" \
     ${MEDIA_BUILD_CC:+-e MOQ_CONGESTION_CONTROL="${MEDIA_BUILD_CC}"} \
-    -e GIT_CONFIG_COUNT=2 \
-    -e GIT_CONFIG_KEY_0=url./bundles/moq-x264.bundle.insteadOf \
-    -e GIT_CONFIG_VALUE_0=https://github.com/qualabs/moq-x264.git \
-    -e GIT_CONFIG_KEY_1=url./bundles/moq-mpeg.bundle.insteadOf \
-    -e GIT_CONFIG_VALUE_1=https://github.com/qualabs/moq-mpeg.git \
-    -v "${MEDIA_BUILD_DIR}/bundles:/bundles:ro" \
     -v "${MEDIA_BUILD_DIR}/out:/out" \
     "${MEDIA_BUILDER_IMAGE}"
 }

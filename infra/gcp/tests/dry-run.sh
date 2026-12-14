@@ -3,7 +3,7 @@
 # Docker or GCP replaced by a stub that records its arguments. The bucket is a
 # local directory. Each scenario checks the status.json the script uploads.
 # The build-* scenarios run the media-build mode against fixture repositories
-# made here, standing in for moq-media-builds, moq-x264 and moq-mpeg. The r1-*
+# made here, standing in for moq-media-builds, moq-x264 and FFmpeg. The r1-*
 # scenarios run R1's harness, the tag v1.2.0 of HARNESS_REPO, with a stand-in
 # for its moq submodule. rate-counters runs the interceptor monitor (counters,
 # no capture) in the current layout. The kernel-cc-* scenarios set the
@@ -80,7 +80,7 @@ declare -A FIXTURE_COMMIT=() FIXTURE_PARENT=()
 main() {
   local scenarios=("$@")
   [[ ${#scenarios[@]} -gt 0 ]] || scenarios=(succeeds libmoq-default-differs wrong-commit lane-without-data already-finished
-    media-build-failed build-succeeds build-wrong-builder-commit build-wrong-bundle-commit build-fails
+    media-build-failed build-succeeds build-wrong-builder-commit build-fails
     build-buildinfo-mismatch build-congestion-control build-congestion-control-mismatch buildinfo-missing-waived buildinfo-missing-not-waived all-lanes obs-packages-missing
     several-tests test-case-missing cpus-pinned cpus-not-on-host rate-counters queue-backlog r1-succeeds r1-no-monitor r1-without-submodules r1-pin-unavailable
     kernel-cc-bbr kernel-cc-bbr-from-extra kernel-cc-cubic kernel-cc-module-missing kernel-cc-not-applied kernel-cc-container-mismatch
@@ -144,7 +144,7 @@ run_scenario() {
 # Two commits per fixture repository; the scenarios build the second one.
 make_fixtures() {
   local repo dir
-  for repo in moq-media-builds moq-x264 moq-mpeg; do
+  for repo in moq-media-builds moq-x264 FFmpeg; do
     dir="${WORK_DIR}/fixtures/${repo}"
     git init -q "${dir}"
     echo "${repo} v1" > "${dir}/README"
@@ -468,7 +468,7 @@ check_outcome() {
         && expect_build_invocation "${root}" \
         && ! grep -q '^docker compose -f' "${root}/commands.log"
       ;;
-    build-wrong-builder-commit | build-wrong-bundle-commit)
+    build-wrong-builder-commit)
       expect_status "${status}" failed sources && expect_no_build_output "${build}" ;;
     build-fails)              expect_status "${status}" failed build && expect_no_build_output "${build}" ;;
     build-buildinfo-mismatch) expect_status "${status}" failed verify && expect_no_build_output "${build}" ;;
@@ -930,23 +930,26 @@ expect_all_lanes() {
 expect_build_uploaded() {
   local build="$1" file
   for file in BUILDINFO.md SHA256SUMS cell.log \
-    "ffmpeg-${FIXTURE_COMMIT[moq-mpeg]:0:8}-x264-${FIXTURE_COMMIT[moq-x264]:0:8}-linux-x86_64.tar.gz"; do
+    "ffmpeg-${FIXTURE_COMMIT[FFmpeg]:0:8}-x264-${FIXTURE_COMMIT[moq-x264]:0:8}-linux-x86_64.tar.gz"; do
     [[ -f "${build}/${file}" ]] || { echo "  media-builds/${MEDIA_BUILD_ID}/${file} not uploaded" >&2; return 1; }
   done
   (cd "${build}" && sha256sum --quiet -c SHA256SUMS) || { echo "  SHA256SUMS does not match the upload" >&2; return 1; }
 }
 
-# The container must get the requested commits and the bundle redirects, so
-# that build-all.sh never needs GitHub credentials.
+# The container must get the requested commits and the public repositories to
+# clone them from, and nothing that would need GitHub credentials.
 expect_build_invocation() {
   local line
   line="$(grep '^docker run --rm --platform linux/amd64 ' "$1/commands.log")" || { echo "  no docker run" >&2; return 1; }
   local expected
-  for expected in "-e X264_REF=${FIXTURE_COMMIT[moq-x264]}" "-e FFMPEG_REF=${FIXTURE_COMMIT[moq-mpeg]}" \
+  for expected in "-e X264_REF=${FIXTURE_COMMIT[moq-x264]}" "-e FFMPEG_REF=${FIXTURE_COMMIT[FFmpeg]}" \
     "-e MOQ5_REF=${LIBMOQ_COMMIT}" "-e COMPONENTS=ffmpeg" \
-    "-e GIT_CONFIG_KEY_0=url./bundles/moq-x264.bundle.insteadOf -e GIT_CONFIG_VALUE_0=https://github.com/qualabs/moq-x264.git" \
-    "-e GIT_CONFIG_KEY_1=url./bundles/moq-mpeg.bundle.insteadOf -e GIT_CONFIG_VALUE_1=https://github.com/qualabs/moq-mpeg.git"; do
+    "-e X264_REPO=qualabs/moq-x264" "-e FFMPEG_REPO=openmoq/FFmpeg" "-e MOQ5_REPO=qualabs/moq5"; do
     [[ " ${line} " == *" ${expected} "* ]] || { echo "  docker run lacks '${expected}'" >&2; return 1; }
+  done
+  local unexpected
+  for unexpected in GITHUB_TOKEN GIT_CONFIG /bundles; do
+    [[ "${line}" != *"${unexpected}"* ]] || { echo "  docker run passes '${unexpected}'" >&2; return 1; }
   done
 }
 
@@ -1192,22 +1195,14 @@ prepare_r1_source() {
   gzip -n -c "${fixture}/source.tar" > "${tarball}"
 }
 
-# What step 5 of the runbook uploads: a git archive of moq-media-builds and a
-# bundle per private repo with one branch at the commit to build.
+# What the operator uploads before a media build: a git archive of
+# moq-media-builds. Every other source is cloned from public GitHub.
 prepare_build_sources() {
   local sources="$1" scenario="$2"
   local builder="${WORK_DIR}/fixtures/moq-media-builds" archived="${FIXTURE_COMMIT[moq-media-builds]}"
   [[ "${scenario}" == "build-wrong-builder-commit" ]] && archived="${FIXTURE_PARENT[moq-media-builds]}"
   git -C "${builder}" archive --format=tar.gz "${archived}" \
     > "${sources}/moq-media-builds-${FIXTURE_COMMIT[moq-media-builds]}.tar.gz"
-
-  local repo pinned
-  for repo in moq-x264 moq-mpeg; do
-    pinned="${FIXTURE_COMMIT[${repo}]}"
-    [[ "${scenario}" == "build-wrong-bundle-commit" && "${repo}" == "moq-mpeg" ]] && pinned="${FIXTURE_PARENT[${repo}]}"
-    git -C "${WORK_DIR}/fixtures/${repo}" branch -f mhv27-pin "${pinned}"
-    git -C "${WORK_DIR}/fixtures/${repo}" bundle create -q "${sources}/${repo}-${FIXTURE_COMMIT[${repo}]}.bundle" mhv27-pin
-  done
 }
 
 prepare_metadata() {
@@ -1316,7 +1311,7 @@ prepare_metadata() {
     values[instance/attributes/mhv27-sources-prefix]="gs://${BUCKET}/sources"
     values[instance/attributes/mhv27-builder-commit]="${FIXTURE_COMMIT[moq-media-builds]}"
     values[instance/attributes/mhv27-x264-commit]="${FIXTURE_COMMIT[moq-x264]}"
-    values[instance/attributes/mhv27-ffmpeg-commit]="${FIXTURE_COMMIT[moq-mpeg]}"
+    values[instance/attributes/mhv27-ffmpeg-commit]="${FIXTURE_COMMIT[FFmpeg]}"
     values[instance/attributes/mhv27-libmoq-commit]="${LIBMOQ_COMMIT}"
     values[instance/attributes/mhv27-media-build-components]="ffmpeg"
     values[instance/attributes/mhv27-media-build-cc]=""
@@ -1540,9 +1535,9 @@ case " $* " in
     {
       echo "| Component | Repository | Ref | Commit |"
       echo "|---|---|---|---|"
-      echo "| x264 | qualabs/moq-x264 | ${env[X264_REF]} | ${env[X264_REF]} |"
-      echo "| libmoq | qualabs/moq5 | ${env[MOQ5_REF]} | ${libmoq} |"
-      echo "| FFmpeg | qualabs/moq-mpeg | ${env[FFMPEG_REF]} | ${env[FFMPEG_REF]} |"
+      echo "| x264 | ${env[X264_REPO]} | ${env[X264_REF]} | ${env[X264_REF]} |"
+      echo "| libmoq | ${env[MOQ5_REPO]} | ${env[MOQ5_REF]} | ${libmoq} |"
+      echo "| FFmpeg | ${env[FFMPEG_REPO]} | ${env[FFMPEG_REF]} | ${env[FFMPEG_REF]} |"
       echo
       # build-all.sh's line; the mismatch scenario's builder ignores the option.
       cc="${env[MOQ_CONGESTION_CONTROL]:-bbr}"

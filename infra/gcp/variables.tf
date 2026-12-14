@@ -417,7 +417,7 @@ variable "cell_mode" {
 }
 
 variable "media_build_commits" {
-  description = "Full commit SHAs a media-build VM builds: builder (qualabs/moq-media-builds), x264 (qualabs/moq-x264), ffmpeg (qualabs/moq-mpeg) and libmoq (qualabs/moq5). Required when cell_mode = \"media-build\"."
+  description = "Full commit SHAs a media-build VM builds: builder (qualabs/moq-media-builds), x264 (qualabs/moq-x264), ffmpeg (openmoq/FFmpeg) and libmoq (qualabs/moq5), all cloned from their public GitHub repositories. Required when cell_mode = \"media-build\"."
   type = object({
     builder = string
     x264    = string
