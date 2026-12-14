@@ -17,8 +17,9 @@ time.
   there.
 - **Your own media build.** `media_build_id` names a folder under `gs://<bucket>/media-builds/` holding the FFmpeg
   tarball, its `BUILDINFO.md` and, for OBS lanes, the OBS packages. The media builds of our rounds are not published yet
-  (see the [README](../../README.md#media-binaries)); `cell_mode = "media-build"` builds one from source, but it clones
-  the private forks of x264 and FFmpeg, so it is not usable outside Qualabs until those are published.
+  (see the [README](../../README.md#media-binaries)); `cell_mode = "media-build"` builds one from source with qualabs/moq-media-builds,
+  which together with the FFmpeg fork it clones (qualabs/moq-mpeg) is not public yet, so that mode is not usable outside
+  Qualabs until both are published. x264 comes from the public [qualabs/moq-x264](https://github.com/qualabs/moq-x264).
 - **Round names.** R1 and R2 are our two measurement campaigns: R1 ran the earlier harness release
   `v1.2.0`, which is not part of this repository, and R2 the current harness. `harness_layout = "r1-v1.2.0"` and the
   test scenarios named `r1-*` exist to re-run that earlier release; they are kept for completeness and skipped by the

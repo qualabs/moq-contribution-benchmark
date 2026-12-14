@@ -71,7 +71,8 @@ The binaries themselves will be published in a later release. The FFmpeg source 
 rounds used were compiled from a tree identical to
 [openmoq/FFmpeg `b30809d1`](https://github.com/openmoq/FFmpeg/commit/b30809d120253c004eda83ed4a6df18bfa34394d)
 (built as qualabs/moq-mpeg `3bca28af`), linked against [qualabs/moq5](https://github.com/qualabs/moq5) `c55be9bc`
-(tag `mhv27-paper-libmoq`); x264 with the latency SEI comes from a fork that is not public yet. Later openmoq/FFmpeg
+(tag `mhv27-paper-libmoq`), and x264 with the latency SEI from
+[qualabs/moq-x264 `648699ee`](https://github.com/qualabs/moq-x264/commit/648699ee2cd3fa57b4387aee9adaf6660cbc7fa1). Later openmoq/FFmpeg
 commits (publisher priorities, LOC capture time, interleaving) are not in the measured build. The sha256 of each
 artifact and every component commit are in [docs/provenance.md](docs/provenance.md). The MoQ receiver builds libmoq from the public
 [qualabs/moq5](https://github.com/qualabs/moq5) at the commit our measurement rounds used (tag `mhv27-paper-libmoq`), so it needs nothing

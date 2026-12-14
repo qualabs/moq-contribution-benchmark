@@ -90,7 +90,7 @@ Every media build above was built from the same component commits:
 | Component | Repository | Commit |
 |---|---|---|
 | FFmpeg (with the MoQ muxer) | [openmoq/FFmpeg](https://github.com/openmoq/FFmpeg/commit/b30809d120253c004eda83ed4a6df18bfa34394d) | `b30809d120253c004eda83ed4a6df18bfa34394d` (tree `c6597bc04220b1db3ee2bfcc91f34fa294442fd0`); built as qualabs/moq-mpeg `3bca28aff75a5cc689802612af0726f6017bbf1d`, see below |
-| x264 (with the latency SEI) | qualabs/moq-x264 (private) | `648699ee2cd3fa57b4387aee9adaf6660cbc7fa1` |
+| x264 (with the latency SEI) | [qualabs/moq-x264](https://github.com/qualabs/moq-x264/commit/648699ee2cd3fa57b4387aee9adaf6660cbc7fa1) | `648699ee2cd3fa57b4387aee9adaf6660cbc7fa1` |
 | libmoq | [qualabs/moq5](https://github.com/qualabs/moq5) | `c55be9bc681cc356c748d9b95884e56beca82d98` (tag `mhv27-paper-libmoq`) |
 | OBS Studio | [openmoq/obs-studio](https://github.com/openmoq/obs-studio) | `d07a5781a7b9fbf5e3b08cfbdc31ff3344db6fc6` |
 | obs-moq | [openmoq/openmoq-plugin](https://github.com/openmoq/openmoq-plugin) | `f9f42fc19faff1389dc67e4de52df3bfe748d8b4` |
